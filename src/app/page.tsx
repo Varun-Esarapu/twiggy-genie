@@ -30,10 +30,23 @@ interface CartState {
   items: CartItem[];
 }
 
+interface OrderState {
+  id: string;
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  canCancel: boolean;
+  totalAmount: number;
+  estimatedEtaMinutes: number;
+  placedAt: string;
+  items: Array<{ dishId: string; name: string; quantity: number }>;
+}
+
+const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
+
 export default function HomePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string>("");
   const [cart, setCart] = useState<CartState | null>(null);
+  const [orders, setOrders] = useState<OrderState[]>([]);
   const [authLoading, setAuthLoading] = useState(true);
 
   const [diet, setDiet] = useState<UserProfile["diet"]>("veg");
@@ -50,6 +63,16 @@ export default function HomePage() {
     }
   }, []);
 
+  const fetchOrders = useCallback(async (authToken?: string) => {
+    const headers: HeadersInit = {};
+    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+    const res = await fetch("/api/orders", { headers });
+    if (res.ok) {
+      const data = await res.json();
+      setOrders(data.orders ?? []);
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -57,19 +80,33 @@ export default function HomePage() {
         if (res.ok) {
           const data = await res.json();
           setUser(data.user);
-          await fetchCart();
+          await Promise.all([fetchCart(), fetchOrders()]);
         }
       } finally {
         setAuthLoading(false);
       }
     })();
-  }, [fetchCart]);
+  }, [fetchCart, fetchOrders]);
 
-  const { messages, input, handleInputChange, handleSubmit, isLoading } = useChat({
+  // Poll live order status every 10s while any order is still active
+  useEffect(() => {
+    if (!user) return;
+    const hasActive = orders.some(
+      (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+    );
+    if (!hasActive) return;
+    const timer = setInterval(() => {
+      fetchOrders(token || undefined);
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [user, orders, token, fetchOrders]);
+
+  const { messages, input, setInput, handleInputChange, handleSubmit, isLoading } = useChat({
     api: "/api/chat",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     onFinish: () => {
       fetchCart(token || undefined);
+      fetchOrders(token || undefined);
     },
   });
 
@@ -99,7 +136,7 @@ export default function HomePage() {
         if (meRes.ok) {
           const { user: newUser } = await meRes.json();
           setUser(newUser);
-          await fetchCart(newToken);
+          await Promise.all([fetchCart(newToken), fetchOrders(newToken)]);
         }
       }
     } finally {
@@ -225,6 +262,24 @@ export default function HomePage() {
               {isLoading && <div className="muted">Genie is thinking...</div>}
             </div>
 
+            <div style={{ display: "flex", gap: 8, padding: "8px 20px 0", flexWrap: "wrap" }}>
+              {[
+                "order something spicy under ₹300 that arrives in 30 minutes",
+                "something nice",
+                "order 10 paneer biryanis",
+              ].map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="btn-ghost"
+                  style={{ fontSize: 12, padding: "5px 10px" }}
+                  onClick={() => setInput(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+
             <form className="composer" onSubmit={handleSubmit}>
               <input
                 value={input}
@@ -274,6 +329,67 @@ export default function HomePage() {
                 ⚠ High-value order (&gt; ₹2,000): requires explicit confirmation.
               </div>
             )}
+          </div>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+          <h3 style={{ fontSize: 15 }}>Live Orders</h3>
+          <button className="btn-ghost" onClick={() => fetchOrders(token || undefined)} disabled={!user}>
+            Refresh
+          </button>
+        </div>
+
+        {orders.length === 0 ? (
+          <div className="card muted">No orders placed yet.</div>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {orders.map((order) => {
+              const stepIdx = ORDER_STEPS.indexOf(
+                order.status as (typeof ORDER_STEPS)[number]
+              );
+              const pct =
+                order.status === "CANCELLED"
+                  ? 0
+                  : stepIdx >= 0
+                  ? ((stepIdx + 1) / ORDER_STEPS.length) * 100
+                  : 20;
+              return (
+                <div key={order.id} className="card" style={{ display: "grid", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                    <span style={{ fontWeight: 700 }}>{order.id}</span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: order.status === "CANCELLED" ? "#fca5a5" : "#6ee7b7",
+                      }}
+                    >
+                      {order.status}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      height: 6,
+                      borderRadius: 999,
+                      background: "#1f2937",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: "100%",
+                        background: order.status === "CANCELLED" ? "#ef4444" : "#f97316",
+                        transition: "width 0.3s ease",
+                      }}
+                    />
+                  </div>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    ₹{order.totalAmount} · ETA {order.estimatedEtaMinutes} min
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
