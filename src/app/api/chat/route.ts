@@ -52,7 +52,7 @@ Strict rules:
 6. Never fabricate dish IDs, prices, ETAs, or confirmation IDs — always use the MCP tools.`;
 
   const result = streamText({
-    model: groq("llama-3.3-70b-versatile") as unknown as Parameters<typeof streamText>[0]["model"],
+    model: groq("llama-3.3-70b-versatile"),
     system: systemPrompt,
     messages,
     maxSteps: 6,
