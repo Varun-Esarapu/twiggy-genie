@@ -62,7 +62,21 @@ export async function searchRestaurants(
   }
 ) {
   const targetCity = (params.city ?? user.city).trim().toLowerCase();
+  const queryLower = params.query?.trim().toLowerCase() ?? "";
   const allRestaurants = await db.select().from(restaurants);
+
+  // If a query keyword is given, also match restaurants that serve a matching dish name
+  const dishMatchingRestaurantIds = new Set<string>();
+  if (queryLower) {
+    const allDishes = await db
+      .select({ restaurantId: dishes.restaurantId, name: dishes.name })
+      .from(dishes);
+    for (const d of allDishes) {
+      if (d.name.toLowerCase().includes(queryLower)) {
+        dishMatchingRestaurantIds.add(d.restaurantId);
+      }
+    }
+  }
 
   const filtered = allRestaurants
     .filter((r) => {
@@ -74,10 +88,9 @@ export async function searchRestaurants(
         return false;
       }
       if (
-        params.query &&
-        !`${r.name} ${r.cuisine}`
-          .toLowerCase()
-          .includes(params.query.trim().toLowerCase())
+        queryLower &&
+        !`${r.name} ${r.cuisine}`.toLowerCase().includes(queryLower) &&
+        !dishMatchingRestaurantIds.has(r.id)
       ) {
         return false;
       }

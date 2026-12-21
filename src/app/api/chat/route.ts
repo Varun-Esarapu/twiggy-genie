@@ -56,7 +56,7 @@ Strict rules:
     model: groq(modelName),
     system: systemPrompt,
     messages,
-    maxSteps: 6,
+    maxSteps: 10,
     tools: {
       search_restaurants: tool({
         description: "Search restaurants by city, cuisine, name, rating, ETA, or open status.",
