@@ -1,5 +1,8 @@
 # Twiggy Genie — Order Food Over MCP
 
+**Live Demo:** https://twiggy-genie-ai.vercel.app/  
+**MCP Endpoint:** `https://twiggy-genie-ai.vercel.app/mcp` (Streamable HTTP, `Authorization: Bearer <token>`)
+
 Twiggy Genie is a full-stack food-ordering platform exposing its catalog, cart, and order lifecycle through a **remote Streamable HTTP MCP server (`/mcp`)**, paired with a **Groq-powered streaming web agent** and **code-level safety guardrails**.
 
 ## Architecture
@@ -63,6 +66,8 @@ Returns `{"token": "tg_..."}`. Use it as `Authorization: Bearer <token>` against
 - [x] M5 Code-level guardrails (diet, allergens, closed restaurants, > ₹2,000 confirmation, `[DATA_ONLY: ...]` prompt-injection wrapping)
 - [x] M6 Reproducible eval script (`scripts/eval.ts`, 25+ intents)
 - [x] G1 Streaming replies with readable tool-call pills
+- [x] G2 Preference memory from past orders
+- [x] G3 Live order tracking pushed via SSE (`/api/orders/[orderId]/stream`)
 
 ## M6 Eval Results
 
