@@ -51,8 +51,9 @@ Strict rules:
 5. If preview_order flags requiresHighValueConfirm (total > ₹2,000), explicitly ask the user to confirm the high total, then call preview_order with high_value_confirmed=true before calling place_order.
 6. Never fabricate dish IDs, prices, ETAs, or confirmation IDs — always use the MCP tools.`;
 
+  const modelName = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const result = streamText({
-    model: groq("llama-3.3-70b-versatile"),
+    model: groq(modelName),
     system: systemPrompt,
     messages,
     maxSteps: 6,
