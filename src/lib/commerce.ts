@@ -63,17 +63,33 @@ export async function searchRestaurants(
 ) {
   const targetCity = (params.city ?? user.city).trim().toLowerCase();
   const queryLower = params.query?.trim().toLowerCase() ?? "";
+  const queryTokens = queryLower
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
   const allRestaurants = await db.select().from(restaurants);
 
-  // If a query keyword is given, also match restaurants that serve a matching dish name
-  const dishMatchingRestaurantIds = new Set<string>();
-  if (queryLower) {
+  // If a query is given, score restaurants by matching individual keywords in name, cuisine, or dish names
+  const matchScores = new Map<string, number>();
+  if (queryTokens.length > 0) {
+    for (const r of allRestaurants) {
+      const hay = `${r.name} ${r.cuisine}`.toLowerCase();
+      let score = 0;
+      for (const tok of queryTokens) {
+        if (hay.includes(tok)) score += 2;
+      }
+      if (score > 0) matchScores.set(r.id, score);
+    }
+
     const allDishes = await db
       .select({ restaurantId: dishes.restaurantId, name: dishes.name })
       .from(dishes);
     for (const d of allDishes) {
-      if (d.name.toLowerCase().includes(queryLower)) {
-        dishMatchingRestaurantIds.add(d.restaurantId);
+      const dishLower = d.name.toLowerCase();
+      for (const tok of queryTokens) {
+        if (dishLower.includes(tok)) {
+          matchScores.set(d.restaurantId, (matchScores.get(d.restaurantId) ?? 0) + 1);
+        }
       }
     }
   }
@@ -87,11 +103,7 @@ export async function searchRestaurants(
       ) {
         return false;
       }
-      if (
-        queryLower &&
-        !`${r.name} ${r.cuisine}`.toLowerCase().includes(queryLower) &&
-        !dishMatchingRestaurantIds.has(r.id)
-      ) {
+      if (queryTokens.length > 0 && !matchScores.has(r.id)) {
         return false;
       }
       if (params.minRating !== undefined && r.rating < params.minRating) {
@@ -122,8 +134,13 @@ export async function searchRestaurants(
         ? r.estimatedEtaMinutes <= params.maxEtaMinutes
         : true
     )
-    .sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || b.rating - a.rating)
-    .slice(0, params.limit ?? 10);
+    .sort(
+      (a, b) =>
+        Number(b.isOpen) - Number(a.isOpen) ||
+        (matchScores.get(b.id) ?? 0) - (matchScores.get(a.id) ?? 0) ||
+        b.rating - a.rating
+    )
+    .slice(0, params.limit ?? 5);
 
   return {
     city: params.city ?? user.city,
@@ -189,7 +206,9 @@ export async function getMenu(
           ? `ALLERGEN_VIOLATION:${allergenConflicts.join(",")}`
           : null,
       };
-    });
+    })
+    .sort((a, b) => Number(b.safeForUser) - Number(a.safeForUser) || b.rating - a.rating)
+    .slice(0, 8);
 
   return {
     ok: true as const,
