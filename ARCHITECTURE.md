@@ -37,3 +37,5 @@ flowchart LR
    Serverless platforms (Vercel) do not keep long-lived `setTimeout` timers alive. Status is computed deterministically from `placed_at` elapsed time (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
 4. **Shared tool layer (`src/lib/mcp-tools.ts`):**
    Both the external `/mcp` endpoint and the internal Genie web agent invoke the exact same Zod-validated tool executors, guaranteeing identical safety behavior.
+5. **Context compaction & token diet (`src/app/api/chat/route.ts`, `src/lib/commerce.ts`):**
+   To stay comfortably under free-tier TPM limits, the chat route compacts completed turns to clean `{ role, content }` text (last 6 messages) while DB-backed cart/orders remain the source of truth, and uses a compact `search_dishes` tool (top 6 pre-filtered safe matches) for the web agent while keeping `/mcp` strictly at the 8 required tools.

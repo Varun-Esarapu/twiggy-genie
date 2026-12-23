@@ -149,6 +149,75 @@ export async function searchRestaurants(
   };
 }
 
+export async function searchDishes(
+  user: AuthUser,
+  params: {
+    query: string;
+    city?: string;
+    maxPrice?: number;
+    maxEtaMinutes?: number;
+    minSpice?: number;
+    limit?: number;
+  }
+) {
+  const targetCity = (params.city ?? user.city).trim().toLowerCase();
+  const tokens = params.query
+    .trim()
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+
+  const rows = await db
+    .select({ dish: dishes, restaurant: restaurants })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id));
+
+  const matches = rows
+    .filter(({ dish, restaurant }) => {
+      if (!restaurant.isOpen) return false;
+      if (targetCity && restaurant.city.toLowerCase() !== targetCity) return false;
+      if (!isDishAllowedForDiet(dish, user.diet)) return false;
+      if (findAllergenConflicts(dish.allergens, user.allergens).length > 0) return false;
+      if (params.maxPrice !== undefined && dish.price > params.maxPrice) return false;
+      if (params.minSpice !== undefined && dish.spiceLevel < params.minSpice) return false;
+      if (tokens.length > 0) {
+        const hay = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
+        if (!tokens.some((tok) => hay.includes(tok))) return false;
+      }
+      return true;
+    })
+    .map(({ dish, restaurant }) => {
+      const eta = estimateEtaMinutes(
+        dish.prepMinutes,
+        restaurant.lat,
+        restaurant.lng,
+        user.lat,
+        user.lng
+      );
+      const hay = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
+      const score = tokens.reduce((s, tok) => s + (hay.includes(tok) ? 1 : 0), 0);
+      return {
+        id: dish.id,
+        name: dish.name,
+        restaurant: restaurant.name,
+        price: dish.price,
+        etaMin: eta.etaMinutes,
+        spice: dish.spiceLevel,
+        rating: dish.rating,
+        _score: score,
+      };
+    })
+    .filter((d) =>
+      params.maxEtaMinutes !== undefined ? d.etaMin <= params.maxEtaMinutes : true
+    )
+    .sort((a, b) => b._score - a._score || b.rating - a.rating)
+    .slice(0, params.limit ?? 6)
+    .map(({ _score: _, ...compact }) => compact);
+
+  return { count: matches.length, dishes: matches };
+}
+
 export async function getMenu(
   user: AuthUser,
   restaurantId: string,
@@ -345,6 +414,12 @@ export async function addToCart(
 
   const cart = await viewCart(user);
   return { ok: true as const, message: `Added ${quantity}x ${dish.name} to cart.`, cart };
+}
+
+export async function clearCart(user: AuthUser) {
+  const cartId = await getOrCreateCartId(user.id);
+  await db.delete(cartItems).where(eq(cartItems.cartId, cartId));
+  return { ok: true as const, message: "Cart cleared.", cart: await viewCart(user) };
 }
 
 export async function previewOrder(

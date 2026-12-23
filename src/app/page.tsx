@@ -56,9 +56,9 @@ const QUICK_PROMPTS = [
   "what's my usual?",
 ];
 
-/** Renders basic **bold** markdown cleanly without external dependencies. */
-function renderFormattedText(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+/** Renders inline **bold** and `code` cleanly without external dependencies. */
+function renderInline(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
@@ -67,8 +67,114 @@ function renderFormattedText(text: string) {
         </strong>
       );
     }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={idx}
+          style={{
+            background: "rgba(255,255,255,0.08)",
+            padding: "1px 5px",
+            borderRadius: 5,
+            fontSize: "0.9em",
+            color: "#fdba74",
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
     return <span key={idx}>{part}</span>;
   });
+}
+
+/** Renders markdown tables, bullet lists, bold text, and inline code cleanly. */
+function renderFormattedText(text: string) {
+  const lines = text.split("\n");
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+
+    // Detect markdown table
+    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].trim().startsWith("|---")) {
+      const headers = line
+        .split("|")
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(
+          lines[i]
+            .split("|")
+            .map((c) => c.trim())
+            .filter(Boolean)
+        );
+        i++;
+      }
+      blocks.push(
+        <div key={`tbl-${i}`} style={{ overflowX: "auto", margin: "8px 0" }}>
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 12.5,
+              border: "1px solid rgba(255,255,255,0.1)",
+              borderRadius: 8,
+            }}
+          >
+            <thead>
+              <tr style={{ background: "rgba(255,255,255,0.05)" }}>
+                {headers.map((h, hi) => (
+                  <th
+                    key={hi}
+                    style={{
+                      textAlign: "left",
+                      padding: "6px 10px",
+                      color: "#f8fafc",
+                      borderBottom: "1px solid rgba(255,255,255,0.1)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                  {r.map((cell, ci) => (
+                    <td key={ci} style={{ padding: "6px 10px", color: "#cbd5e1", whiteSpace: "nowrap" }}>
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    if (line.startsWith("- ")) {
+      blocks.push(
+        <div key={`li-${i}`} style={{ paddingLeft: 12, margin: "2px 0" }}>
+          <span style={{ color: "#f97316", marginRight: 6 }}>•</span>
+          {renderInline(line.slice(2))}
+        </div>
+      );
+    } else if (line === "") {
+      blocks.push(<div key={`sp-${i}`} style={{ height: 6 }} />);
+    } else {
+      blocks.push(<div key={`p-${i}`}>{renderInline(line)}</div>);
+    }
+    i++;
+  }
+
+  return blocks;
 }
 
 export default function HomePage() {
@@ -82,6 +188,7 @@ export default function HomePage() {
   const [city, setCity] = useState("Bengaluru");
   const [allergens, setAllergens] = useState("peanut");
   const [budget, setBudget] = useState(500);
+  const [retryCountdown, setRetryCountdown] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const fetchCart = useCallback(async (authToken?: string) => {
@@ -142,6 +249,25 @@ export default function HomePage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
+
+  // Start a live 15s countdown whenever a rate-limit error occurs
+  useEffect(() => {
+    if (!error) {
+      setRetryCountdown(0);
+      return;
+    }
+    setRetryCountdown(15);
+    const id = setInterval(() => {
+      setRetryCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [error]);
 
   async function startQuickSession() {
     setAuthLoading(true);
@@ -341,10 +467,18 @@ export default function HomePage() {
                   }}
                 >
                   <div style={{ fontSize: 13, color: "#fed7aa", lineHeight: 1.45 }}>
-                    <strong>Busy for a moment (Groq rate limit)</strong> — wait ~15s and retry.
+                    <strong>Busy for a moment (Groq rate limit)</strong> —{" "}
+                    {retryCountdown > 0
+                      ? `bucket refills in ${retryCountdown}s.`
+                      : "ready to retry!"}
                   </div>
-                  <button type="button" className="btn-ghost" onClick={() => reload()}>
-                    Retry
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={retryCountdown > 0}
+                    onClick={() => reload()}
+                  >
+                    {retryCountdown > 0 ? `Retry (${retryCountdown}s)` : "Retry"}
                   </button>
                 </div>
               )}
