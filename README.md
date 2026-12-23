@@ -59,15 +59,17 @@ Returns `{"token": "tg_..."}`. Use it as `Authorization: Bearer <token>` against
 
 ## Feature Status
 
-- [x] M1 Auth & profile (`signup`, `login`, `me`, `POST /api/eval/token`)
-- [x] M2 Commerce API (filters, Haversine ETA, lifecycle simulator, closed-restaurant blocking)
-- [x] M3 Remote MCP server (`/mcp`, all 8 tools, typed schemas, `confirmation_id` lock)
-- [x] M4 Genie streaming agent (Groq + visible tool-call trace + live cart panel)
-- [x] M5 Code-level guardrails (diet, allergens, closed restaurants, > ₹2,000 confirmation, `[DATA_ONLY: ...]` prompt-injection wrapping)
-- [x] M6 Reproducible eval script (`scripts/eval.ts`, 25+ intents)
-- [x] G1 Streaming replies with readable tool-call pills
+- [x] M1 Auth & profile (`signup`, `login`, `me`, `POST /api/eval/token`, diet-rule preview)
+- [x] M2 Commerce API (keyword search, Haversine ETA, lifecycle simulator, closed-restaurant blocking)
+- [x] M3 Remote MCP server (`/mcp`, all 8 exact tools, typed schemas, `confirmation_id` lock)
+- [x] M4 Genie streaming agent (Groq `openai/gpt-oss-120b`, context compaction, `search_dishes`, `clear_cart`, `pending_confirmation_id` injection, dynamic action pills)
+- [x] M5 Code-level guardrails (diet hierarchy, allergens, closed restaurants, > ₹2,000 confirmation, `[DATA_ONLY: ...]` prompt-injection wrapping)
+- [x] M6 Reproducible eval script (`scripts/eval.ts`, 25/25 intents, 0 violations)
+- [x] G1 Streaming replies with collapsible tool-call trace & markdown tables
 - [x] G2 Preference memory from past orders
-- [x] G3 Live order tracking pushed via SSE (`/api/orders/[orderId]/stream`)
+- [x] G3 Live order tracking pushed via SSE (`/api/orders/[orderId]/stream`) + 5-step progress bar
+- [x] Bonus: IST time-of-day meal context & Hinglish support
+- [x] Unit tests (`npm run test:unit` — 12/12 passing)
 
 ## M6 Eval Results
 
