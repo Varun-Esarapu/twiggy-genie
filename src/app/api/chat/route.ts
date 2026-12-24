@@ -226,5 +226,11 @@ Rules:
     },
   });
 
-  return result.toDataStreamResponse();
+  return result.toDataStreamResponse({
+    getErrorMessage: (error) => {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error(JSON.stringify({ event: "chat_stream_error", error: msg }));
+      return msg;
+    },
+  });
 }
