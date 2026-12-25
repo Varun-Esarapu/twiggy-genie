@@ -9,7 +9,7 @@ Twiggy Genie is a full-stack food-ordering platform exposing its catalog, cart, 
 
 - **Commerce API & Shared Service** (`src/lib/commerce.ts`): restaurants, menus, carts, ETA calculator (`prep_minutes` + Haversine travel time), deterministic order-status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` / `CANCELLED`), and closed-restaurant enforcement.
 - **Remote MCP Server** (`src/app/mcp/route.ts`): Streamable HTTP JSON-RPC 2.0 endpoint at `/mcp`, authenticated per user with `Authorization: Bearer <token>`.
-- **Genie Web Agent** (`src/app/api/chat/route.ts`, `src/app/page.tsx`): streaming chat using Vercel AI SDK + Groq (`llama-3.3-70b-versatile`) with visible tool-call pills and a live cart panel.
+- **Genie Web Agent** (`src/app/api/chat/route.ts`, `src/app/page.tsx`): streaming chat using Vercel AI SDK + Groq (`openai/gpt-oss-120b`) with 3-step visual discovery pills (`Spicy` / `Mild & comforting` / `Sweet` → dish pills → restaurant/price cards with `+ Add`), zero markdown tables, collapsible MCP trace, slide-over Bag with `−`/`+` quantity stepper (`PATCH /api/cart`), direct `Cancel order` button (`POST /api/orders/[orderId]/cancel`), and voice STT/TTS (`/api/transcribe`, `/api/tts`).
 - **Database**: PostgreSQL (Supabase) managed with Drizzle ORM (`src/db/schema.ts`), seeded with **120 restaurants** (`R001`–`R120`) and **3,000 dishes** (`D0001`–`D3000`).
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the diagram, data model, and design trade-offs.
@@ -65,7 +65,7 @@ Returns `{"token": "tg_..."}`. Use it as `Authorization: Bearer <token>` against
 - [x] M4 Genie streaming agent (Groq `openai/gpt-oss-120b`, context compaction, `search_dishes`, `clear_cart`, `pending_confirmation_id` injection, dynamic action pills)
 - [x] M5 Code-level guardrails (diet hierarchy, allergens, closed restaurants, > ₹2,000 confirmation, `[DATA_ONLY: ...]` prompt-injection wrapping)
 - [x] M6 Reproducible eval script (`scripts/eval.ts`, 25/25 intents, 0 violations)
-- [x] G1 Streaming replies with collapsible tool-call trace & markdown tables
+- [x] G1 Streaming replies with collapsible MCP trace, 3-step clickable discovery pills & visual dish cards (no markdown tables)
 - [x] G2 Preference memory from past orders
 - [x] G3 Live order tracking pushed via SSE (`/api/orders/[orderId]/stream`) + 5-step progress bar
 - [x] Bonus: IST time-of-day meal context & Hinglish support
