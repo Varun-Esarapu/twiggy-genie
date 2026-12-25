@@ -1447,13 +1447,14 @@ export default function HomePage() {
             </div>
             <div
               style={{
+                position: "fixed",
+                bottom: 18,
+                right: 24,
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
                 gap: 14,
-                marginTop: 14,
                 color: "var(--muted)",
-                fontSize: 12,
+                zIndex: 20,
               }}
             >
               <a
