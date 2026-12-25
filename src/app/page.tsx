@@ -7,14 +7,18 @@ import {
   ArrowUp,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Eye,
   EyeOff,
+  Flame,
+  Loader,
   Lock,
   MapPin,
   Mic,
   MicOff,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -125,10 +129,31 @@ function getDishImage(name: string): string | null {
 function stripMarkdownTables(text: string): string {
   return text
     .split("\n")
-    .filter((line) => !line.trim().startsWith("|"))
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("|")) return false;
+      if (/^\d+\.\s+/.test(trimmed)) return false;
+      if (/^[-*•]\s+/.test(trimmed)) return false;
+      if (trimmed.includes("₹") && /\bmin\b/i.test(trimmed)) return false;
+      return true;
+    })
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function extractSuggestedChoices(text: string): string[] {
+  const choices: string[] = [];
+  for (const line of text.split("\n")) {
+    const match = line.trim().match(/^(?:[-*•]|\d+\.)\s+\*\*([^*]+)\*\*/);
+    if (match && match[1]) {
+      const label = match[1].trim();
+      if (label.length >= 2 && label.length <= 40 && !choices.includes(label)) {
+        choices.push(label);
+      }
+    }
+  }
+  return choices.slice(0, 5);
 }
 
 const DEFAULT_PROMPTS = [
@@ -303,6 +328,8 @@ export default function HomePage() {
   const [authName, setAuthName] = useState("");
   const [authAddress, setAuthAddress] = useState("");
   const [authError, setAuthError] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSavedMsg, setProfileSavedMsg] = useState("");
 
   const [diet, setDiet] = useState<UserProfile["diet"]>("veg");
   const [city, setCity] = useState("Bengaluru");
@@ -355,6 +382,10 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!user) return;
+    setCity(user.city);
+    setDiet(user.diet);
+    setAllergens(user.allergens.join(", "));
+    setBudget(user.defaultBudget);
     const hasActive = orders.some(
       (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
     );
@@ -518,6 +549,38 @@ export default function HomePage() {
     }
   }
 
+  async function handleUpdateCartQty(dishId: string, delta: number) {
+    try {
+      const res = await fetch("/api/cart", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ dish_id: dishId, delta }),
+      });
+      if (res.ok) {
+        await fetchCart(token);
+      }
+    } catch (err) {
+      console.error("Update cart quantity failed:", err);
+    }
+  }
+
+  async function handleCancelOrder(orderId: string) {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/cancel`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        await fetchOrders(token);
+      }
+    } catch (err) {
+      console.error("Cancel order failed:", err);
+    }
+  }
+
   async function handleClearCart() {
     try {
       const res = await fetch("/api/cart", {
@@ -580,7 +643,7 @@ export default function HomePage() {
         if (res.ok) {
           const { text } = (await res.json()) as { text?: string };
           if (text) {
-            append({ role: "user", content: text });
+            setInput(text);
           }
         } else {
           setMicError("Could not transcribe audio. Try again.");
@@ -1324,6 +1387,15 @@ export default function HomePage() {
                               setAllergens([...existing, val].join(", "));
                             }
                             setAllergenDraft("");
+                          } else if (e.key === "Backspace" && !allergenDraft) {
+                            const existing = allergens
+                              .split(",")
+                              .map((a) => a.trim().toLowerCase())
+                              .filter(Boolean);
+                            if (existing.length > 0) {
+                              e.preventDefault();
+                              setAllergens(existing.slice(0, -1).join(", "));
+                            }
                           }
                         }}
                         placeholder="Type allergen + Enter (e.g. dairy, shellfish)"
@@ -1568,17 +1640,37 @@ export default function HomePage() {
                         </div>
                       </div>
                     </div>
-                    <strong
-                      style={{
-                        fontFamily: "var(--font-display)",
-                        fontSize: 22,
-                        fontWeight: 700,
-                        color: "var(--pine)",
-                        flexShrink: 0,
-                      }}
-                    >
-                      ₹{order.totalAmount}
-                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+                      <strong
+                        style={{
+                          fontFamily: "var(--font-display)",
+                          fontSize: 22,
+                          fontWeight: 700,
+                          color: "var(--pine)",
+                        }}
+                      >
+                        ₹{order.totalAmount}
+                      </strong>
+                      {order.status !== "DELIVERED" && order.status !== "CANCELLED" && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOrder(order.id)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: 999,
+                            border: "1px solid rgba(217, 56, 72, 0.35)",
+                            background: "var(--crimson-tint)",
+                            color: "var(--crimson)",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Cancel order
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -1620,85 +1712,200 @@ export default function HomePage() {
         </div>
       ) : activeTab === "profile" ? (
         <div className="page-container">
-          <div className="setup-card" style={{ margin: "0 auto", maxWidth: 520, width: "100%" }}>
-            <h2
-              style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 24,
-                fontWeight: 600,
-                color: "var(--pine)",
-              }}
-            >
-              Active Profile
-            </h2>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {[
-                { label: "City", value: user.city },
-                {
-                  label: "Diet",
-                  value:
-                    user.diet === "nonveg"
-                      ? "Non-Veg"
-                      : user.diet.charAt(0).toUpperCase() + user.diet.slice(1),
-                },
-                {
-                  label: "Allergens",
-                  value: user.allergens.length > 0 ? user.allergens.join(", ") : "None",
-                },
-                { label: "Budget", value: `₹${user.defaultBudget}` },
-              ].map((item) => (
-                <span
-                  key={item.label}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "6px 12px",
-                    borderRadius: 999,
-                    background: "#FFFFFF",
-                    border: "1px solid var(--border)",
-                    fontSize: 12,
-                    color: "var(--pine)",
-                  }}
+          <div className="setup-card" style={{ margin: "0 auto", maxWidth: 520, width: "100%", padding: 24, gap: 14 }}>
+            <div>
+              <h2
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 24,
+                  fontWeight: 600,
+                  color: "var(--pine)",
+                }}
+              >
+                Profile &amp; Dietary Guardrails
+              </h2>
+              <p className="muted" style={{ fontSize: 13, marginTop: 2 }}>
+                Changes apply immediately to all Genie searches and bag checks.
+              </p>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <label className="field-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+                City
+                <select
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="field-input"
+                  style={{ background: "#FFFFFF" }}
                 >
-                  <span className="muted" style={{ fontWeight: 500 }}>
-                    {item.label}:
-                  </span>
-                  <strong>{item.value}</strong>
-                </span>
-              ))}
+                  {["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+                Default Budget (₹)
+                <input
+                  type="number"
+                  value={budget}
+                  onChange={(e) => setBudget(Number(e.target.value))}
+                  className="field-input"
+                  style={{ background: "#FFFFFF" }}
+                />
+              </label>
             </div>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 12,
-                fontWeight: 500,
-                color: "var(--ok)",
-              }}
-            >
-              <ShieldCheck size={14} style={{ flexShrink: 0 }} />
-              <span>{DIET_RULES[user.diet]}</span>
+
+            <div className="field-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+              <span>Diet</span>
+              <div className="diet-pills">
+                {(["veg", "jain", "eggetarian", "nonveg"] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`diet-pill ${diet === d ? "active" : ""}`}
+                    style={{ borderRadius: 999 }}
+                    onClick={() => setDiet(d)}
+                  >
+                    {d === "nonveg" ? "Non-Veg" : d.charAt(0).toUpperCase() + d.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  fontSize: 12,
+                  fontWeight: 500,
+                  color: "var(--ok)",
+                  textTransform: "none",
+                  letterSpacing: 0,
+                }}
+              >
+                <ShieldCheck size={13} style={{ flexShrink: 0 }} />
+                {DIET_RULES[diet]}
+              </span>
             </div>
-            <button
-              className="btn-primary"
-              style={{ borderRadius: 999 }}
-              onClick={async () => {
-                await fetch("/api/auth/logout", { method: "POST" }).catch(
-                  () => {}
-                );
-                setUser(null);
-                setToken("");
-                setCart(null);
-                setOrders([]);
-                setMessages([]);
-                stopSpeaking();
-              }}
-            >
-              Switch profile
-            </button>
+
+            <label className="field-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+              Allergens (comma separated)
+              <input
+                value={allergens}
+                onChange={(e) => setAllergens(e.target.value)}
+                placeholder="peanut, shellfish"
+                className="field-input"
+                style={{ background: "#FFFFFF" }}
+              />
+            </label>
+
+            {profileSavedMsg && (
+              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ok)" }}>
+                {profileSavedMsg}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap", paddingTop: 4 }}>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderRadius: 999 }}
+                onClick={async () => {
+                  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+                  setUser(null);
+                  setToken("");
+                  setCart(null);
+                  setOrders([]);
+                  setMessages([]);
+                  stopSpeaking();
+                }}
+              >
+                Switch profile
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ borderRadius: 999 }}
+                disabled={profileSaving}
+                onClick={async () => {
+                  setProfileSaving(true);
+                  setProfileSavedMsg("");
+                  try {
+                    const allergenList = allergens
+                      .split(",")
+                      .map((a) => a.trim())
+                      .filter(Boolean);
+                    const res = await fetch("/api/auth/me", {
+                      method: "PATCH",
+                      headers: {
+                        "Content-Type": "application/json",
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                      },
+                      body: JSON.stringify({
+                        city,
+                        diet,
+                        allergens: allergenList,
+                        defaultBudget: Number(budget) || 500,
+                      }),
+                    });
+                    if (res.ok) {
+                      const data = await res.json();
+                      setUser(data.user);
+                      setProfileSavedMsg("Profile updated!");
+                    }
+                  } finally {
+                    setProfileSaving(false);
+                  }
+                }}
+              >
+                {profileSaving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
           </div>
+
+          {orders.length > 0 && (
+            <div className="setup-card" style={{ margin: "16px auto 0", maxWidth: 520, width: "100%", padding: 20, gap: 10 }}>
+              <h3
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 18,
+                  fontWeight: 600,
+                  color: "var(--pine)",
+                }}
+              >
+                Order History ({orders.length})
+              </h3>
+              <div style={{ display: "grid", gap: 8 }}>
+                {orders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#FFFFFF",
+                      border: "1px solid var(--border)",
+                      fontSize: 13,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, color: "var(--pine)" }}>
+                        {ord.items.map((it) => `${it.quantity}× ${it.name}`).join(", ")}
+                      </div>
+                      <div className="muted" style={{ fontSize: 11, fontFamily: "var(--font-mono)" }}>
+                        {ord.id} · {ord.status.replaceAll("_", " ")}
+                      </div>
+                    </div>
+                    <strong style={{ flexShrink: 0, color: "var(--pine)" }}>
+                      ₹{ord.totalAmount}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <main className="chat-shell">
@@ -1867,8 +2074,8 @@ export default function HomePage() {
               );
             })()}
 
-            {messages.map((m) => {
-              const dishCards =
+            {messages.map((m, mIdx) => {
+              const rawDishes =
                 m.role === "assistant"
                   ? Array.from(
                       new Map(
@@ -1883,11 +2090,50 @@ export default function HomePage() {
                     )
                   : [];
 
+              const isDiscoverySearch =
+                m.role === "assistant" &&
+                Array.isArray(m.toolInvocations) &&
+                m.toolInvocations.some(
+                  (ti) =>
+                    ti.toolName === "search_dishes" &&
+                    (!ti.args?.query || String(ti.args.query).trim() === "")
+                );
+
+              const discoveryPills = isDiscoverySearch
+                ? Array.from(
+                    new Set(
+                      rawDishes.map((d) =>
+                        d.name.replace(/\s*\([^)]*\)\s*/g, "").trim()
+                      )
+                    )
+                  ).slice(0, 5)
+                : [];
+
+              const dishCards = isDiscoverySearch ? [] : rawDishes;
+              const asksTastePref =
+                m.role === "assistant" &&
+                dishCards.length === 0 &&
+                discoveryPills.length === 0 &&
+                /spicy/i.test(m.content || "") &&
+                /sweet/i.test(m.content || "") &&
+                /mild/i.test(m.content || "");
+              const tastePills = asksTastePref
+                ? ["Spicy", "Mild & comforting", "Sweet"]
+                : [];
+              const asksConfirm =
+                m.role === "assistant" &&
+                dishCards.length === 0 &&
+                discoveryPills.length === 0 &&
+                tastePills.length === 0 &&
+                /\b(confirm|are you looking for|would you like me to|shall i)\b/i.test(m.content || "") &&
+                /\?\s*$/.test((m.content || "").trim());
+              const confirmPills = asksConfirm ? ["Yes", "No"] : [];
+
               const isBlockedReply =
                 m.role === "assistant" &&
                 /isn['’]t allowed|not allowed|blocked/i.test(m.content || "");
               const displayContent =
-                m.role === "assistant" && dishCards.length > 0
+                m.role === "assistant"
                   ? stripMarkdownTables(m.content || "")
                   : m.content;
 
@@ -1929,6 +2175,75 @@ export default function HomePage() {
                     </div>
                   ) : null}
 
+                  {m.role === "user" && !isLoading && (
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopSpeaking();
+                          setMessages(messages.slice(0, mIdx));
+                        }}
+                        title="Undo"
+                        aria-label="Undo"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          background: "transparent",
+                          border: "none",
+                          color: "rgba(243, 239, 230, 0.78)",
+                          cursor: "pointer",
+                          padding: 2,
+                        }}
+                      >
+                        <RotateCcw size={13} strokeWidth={2.2} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 1-tap clickable pills when Genie offers bulleted choices */}
+                  {m.role === "assistant" &&
+                    dishCards.length === 0 &&
+                    (() => {
+                      const choices =
+                        tastePills.length > 0
+                          ? tastePills
+                          : discoveryPills.length > 0
+                          ? discoveryPills
+                          : confirmPills.length > 0
+                          ? confirmPills
+                          : extractSuggestedChoices(m.content || "");
+                      if (choices.length < 2) return null;
+                      return (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginTop: 12,
+                          }}
+                        >
+                          {choices.map((choice) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              className="pill-btn"
+                              onClick={() => sendQuickPrompt(choice)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                fontWeight: 600,
+                              }}
+                            >
+                              <span>{choice}</span>
+                              <ArrowRight size={12} />
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
                   {/* Clickable dish cards with 1-tap + Add */}
                   {dishCards.length > 0 && (
                     <div className="dish-grid">
@@ -1950,8 +2265,8 @@ export default function HomePage() {
                               background: "#FFFFFF",
                             }}
                           >
-                            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                              {thumb && (
+                            <div style={{ display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}>
+                              {thumb ? (
                                 <img
                                   src={thumb}
                                   alt={d.name}
@@ -1963,9 +2278,27 @@ export default function HomePage() {
                                     flexShrink: 0,
                                   }}
                                 />
+                              ) : (
+                                <div
+                                  aria-hidden="true"
+                                  style={{
+                                    width: 56,
+                                    height: 56,
+                                    borderRadius: 10,
+                                    background: "var(--cream-card)",
+                                    border: "1px solid var(--border)",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    color: "var(--muted)",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <Utensils size={20} />
+                                </div>
                               )}
-                              <div style={{ minWidth: 0, display: "grid", gap: 3 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <div style={{ minWidth: 0, flex: 1, overflow: "hidden", display: "grid", gap: 3 }}>
+                                <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
                                   <span
                                     title={isEgg ? "Eggetarian" : "Vegetarian"}
                                     style={{
@@ -1974,6 +2307,7 @@ export default function HomePage() {
                                       justifyContent: "center",
                                       width: 13,
                                       height: 13,
+                                      marginTop: 3,
                                       border: `1px solid ${fssaiColor}`,
                                       borderRadius: 3,
                                       flexShrink: 0,
@@ -1988,16 +2322,35 @@ export default function HomePage() {
                                       }}
                                     />
                                   </span>
-                                  <span className="dish-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  <span className="dish-name" style={{ lineHeight: 1.25 }}>
                                     {d.name}
                                   </span>
                                 </div>
-                                <div className="dish-meta">
-                                  {d.restaurant ? `${d.restaurant} · ` : ""}
-                                  {d.etaMin ?? d.etaMinutes ?? "—"} min
-                                  {d.spice || d.spiceLevel
-                                    ? ` · Spice ${d.spice ?? d.spiceLevel}/5`
-                                    : ""}
+                                <div
+                                  className="dish-meta"
+                                  style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    alignItems: "center",
+                                    gap: "3px 8px",
+                                  }}
+                                >
+                                  {d.restaurant && (
+                                    <span title="Restaurant" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                      <Store size={11} style={{ flexShrink: 0 }} />
+                                      {d.restaurant}
+                                    </span>
+                                  )}
+                                  <span title="Estimated delivery time" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                    <Clock size={11} style={{ flexShrink: 0 }} />
+                                    {d.etaMin ?? d.etaMinutes ?? "—"} min
+                                  </span>
+                                  {(d.spice || d.spiceLevel) ? (
+                                    <span title="Spice level (out of 5)" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                                      <Flame size={11} style={{ color: "var(--crimson)", flexShrink: 0 }} />
+                                      {d.spice ?? d.spiceLevel}/5
+                                    </span>
+                                  ) : null}
                                 </div>
                               </div>
                             </div>
@@ -2080,7 +2433,7 @@ export default function HomePage() {
 
             {isLoading && (
               <div className="thinking">
-                <span className="thinking-dot" />
+                <Loader size={15} className="thinking-spinner" />
                 <span>Genie is thinking...</span>
               </div>
             )}
@@ -2191,7 +2544,7 @@ export default function HomePage() {
                   onChange={handleInputChange}
                   placeholder={
                     isRecording
-                      ? "Listening... click stop when done"
+                      ? "Recording… tap stop to transcribe"
                       : "Ask Genie to find, customize, or track food..."
                   }
                   disabled={isLoading}
@@ -2262,10 +2615,66 @@ export default function HomePage() {
                     >
                       <div>
                         <div style={{ fontWeight: 700 }}>
-                          {item.quantity}x {item.name}
+                          {item.name}
                         </div>
                         <div className="muted" style={{ fontSize: 12 }}>
                           {item.restaurantName}
+                        </div>
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 8,
+                            marginTop: 8,
+                            padding: "2px 6px",
+                            borderRadius: 999,
+                            border: "1px solid var(--border)",
+                            background: "var(--cream-card)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQty(item.dishId, -1)}
+                            aria-label={`Decrease quantity of ${item.name}`}
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 999,
+                              border: "none",
+                              background: "transparent",
+                              color: "var(--pine)",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            −
+                          </button>
+                          <span style={{ fontWeight: 700, minWidth: 16, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQty(item.dishId, 1)}
+                            aria-label={`Increase quantity of ${item.name}`}
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 999,
+                              border: "none",
+                              background: "transparent",
+                              color: "var(--pine)",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            +
+                          </button>
                         </div>
                       </div>
                       <strong>₹{item.lineTotal}</strong>

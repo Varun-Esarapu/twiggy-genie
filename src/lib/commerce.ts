@@ -173,7 +173,7 @@ export async function searchDishes(
     .from(dishes)
     .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id));
 
-  const matches = rows
+  const ranked = rows
     .filter(({ dish, restaurant }) => {
       if (!restaurant.isOpen) return false;
       if (targetCity && restaurant.city.toLowerCase() !== targetCity) return false;
@@ -195,8 +195,13 @@ export async function searchDishes(
         user.lat,
         user.lng
       );
+      const dishLower = dish.name.toLowerCase();
       const hay = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
-      const score = tokens.reduce((s, tok) => s + (hay.includes(tok) ? 1 : 0), 0);
+      const dishAllMatch =
+        tokens.length > 0 && tokens.every((tok) => dishLower.includes(tok));
+      const score = dishAllMatch
+        ? tokens.length * 10
+        : tokens.reduce((s, tok) => s + (hay.includes(tok) ? 1 : 0), 0);
       return {
         id: dish.id,
         name: dish.name,
@@ -206,14 +211,45 @@ export async function searchDishes(
         spice: dish.spiceLevel,
         rating: dish.rating,
         _score: score,
+        _exact: dishAllMatch,
+        _isNonVeg: dish.vegType === "nonveg" || dish.vegType === "egg",
       };
     })
     .filter((d) =>
       params.maxEtaMinutes !== undefined ? d.etaMin <= params.maxEtaMinutes : true
     )
-    .sort((a, b) => b._score - a._score || b.rating - a.rating)
-    .slice(0, params.limit ?? 6)
-    .map(({ _score: _, ...compact }) => compact);
+    .sort((a, b) => b._score - a._score || b.rating - a.rating);
+
+  const exactMatches = ranked.filter((d) => d._exact);
+  const pool = tokens.length > 0 ? exactMatches : ranked;
+
+  const limit = params.limit ?? 6;
+  const seenRestaurants = new Set<string>();
+  const diverse: typeof pool = [];
+
+  for (const item of pool) {
+    if (!seenRestaurants.has(item.restaurant)) {
+      seenRestaurants.add(item.restaurant);
+      diverse.push(item);
+    }
+  }
+
+  let finalPool = diverse;
+  if (tokens.length === 0 && user.diet === "nonveg") {
+    const nonVegItems = diverse.filter((d) => d._isNonVeg);
+    const vegItems = diverse.filter((d) => !d._isNonVeg);
+    const interleaved: typeof diverse = [];
+    const maxLen = Math.max(nonVegItems.length, vegItems.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < nonVegItems.length) interleaved.push(nonVegItems[i]);
+      if (i < vegItems.length) interleaved.push(vegItems[i]);
+    }
+    finalPool = interleaved;
+  }
+
+  const matches = finalPool
+    .slice(0, limit)
+    .map(({ _score: _, _exact: __, _isNonVeg: ___, ...compact }) => compact);
 
   return { count: matches.length, dishes: matches };
 }
@@ -420,6 +456,46 @@ export async function clearCart(user: AuthUser) {
   const cartId = await getOrCreateCartId(user.id);
   await db.delete(cartItems).where(eq(cartItems.cartId, cartId));
   return { ok: true as const, message: "Cart cleared.", cart: await viewCart(user) };
+}
+
+export async function updateCartItemQuantity(
+  user: AuthUser,
+  dishId: string,
+  delta: number
+) {
+  if (!Number.isInteger(delta) || delta === 0) {
+    return {
+      ok: false as const,
+      code: "INVALID_QUANTITY",
+      message: "Delta must be a non-zero integer.",
+    };
+  }
+  const cartId = await getOrCreateCartId(user.id);
+  const [existing] = await db
+    .select()
+    .from(cartItems)
+    .where(and(eq(cartItems.cartId, cartId), eq(cartItems.dishId, dishId)))
+    .limit(1);
+
+  if (!existing) {
+    if (delta > 0) return addToCart(user, dishId, delta);
+    return { ok: true as const, cart: await viewCart(user) };
+  }
+
+  const nextQty = existing.quantity + delta;
+  if (nextQty <= 0) {
+    await db
+      .delete(cartItems)
+      .where(and(eq(cartItems.cartId, cartId), eq(cartItems.dishId, dishId)));
+  } else {
+    const capped = Math.min(nextQty, 50);
+    await db
+      .update(cartItems)
+      .set({ quantity: capped })
+      .where(and(eq(cartItems.cartId, cartId), eq(cartItems.dishId, dishId)));
+  }
+
+  return { ok: true as const, cart: await viewCart(user) };
 }
 
 export async function previewOrder(
