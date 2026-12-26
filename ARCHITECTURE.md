@@ -7,7 +7,7 @@ flowchart LR
   User["User (Web UI / Claude / Cursor / Eval)"] --> Web["Next.js Genie UI (Streaming Chat + Live Cart)"]
   User --> MCP["POST /mcp (Streamable HTTP JSON-RPC)"]
   User --> Eval["POST /api/eval/token"]
-  Web --> Chat["POST /api/chat (Groq llama-3.3-70b)"]
+  Web --> Chat["POST /api/chat (Groq openai/gpt-oss-120b)"]
   Chat --> Tools["src/lib/mcp-tools.ts (Zod + Shared Executors)"]
   MCP --> Tools
   Tools --> Commerce["src/lib/commerce.ts"]
