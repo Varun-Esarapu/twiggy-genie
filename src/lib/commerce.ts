@@ -197,8 +197,12 @@ export async function searchDishes(
       );
       const dishLower = dish.name.toLowerCase();
       const hay = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
+      const isOrList = params.query.includes(",");
       const dishAllMatch =
-        tokens.length > 0 && tokens.every((tok) => dishLower.includes(tok));
+        tokens.length > 0 &&
+        (isOrList
+          ? tokens.some((tok) => dishLower.includes(tok))
+          : tokens.every((tok) => dishLower.includes(tok)));
       const score = dishAllMatch
         ? tokens.length * 10
         : tokens.reduce((s, tok) => s + (hay.includes(tok) ? 1 : 0), 0);
