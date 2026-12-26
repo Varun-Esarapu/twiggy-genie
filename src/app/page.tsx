@@ -156,9 +156,16 @@ function extractSuggestedChoices(text: string): string[] {
   return choices.slice(0, 5);
 }
 
+function getMealPrompt(): string {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 11) return "Breakfast ideas for me";
+  if (hour >= 11 && hour < 16) return "Lunch ideas for me";
+  if (hour >= 16 && hour < 19) return "Evening snacks for me";
+  return "Dinner ideas for me";
+}
+
 const DEFAULT_PROMPTS = [
   "order something spicy under ₹300 that arrives in 30 minutes",
-  "something nice",
   "order 10 paneer biryanis",
   "what's my usual?",
 ];
@@ -671,7 +678,12 @@ export default function HomePage() {
       ? ["Confirm & Place Order", "Make it 2", "Swap for something less spicy"]
       : hasActiveOrder
       ? ["Track my order", "Cancel my order", "What's my usual?"]
-      : DEFAULT_PROMPTS;
+      : [
+          "order something spicy under ₹300 that arrives in 30 minutes",
+          getMealPrompt(),
+          "order 10 paneer biryanis",
+          "what's my usual?",
+        ];
 
   return (
     <div>
@@ -1962,59 +1974,114 @@ export default function HomePage() {
           <div className="messages">
             {messages.length === 0 && (() => {
               const isVegOrJain = user.diet === "veg" || user.diet === "jain";
-              const starterCards = isVegOrJain
-                ? [
-                    {
-                      title: "Spicy veg under ₹300",
-                      sub: "Tandoor & curries nearby",
-                      img: "/dishes/paneer-tikka.jpg",
-                      prompt: "Spicy veg under ₹300",
-                    },
-                    {
-                      title: "Quick masala dosa",
-                      sub: "Crispy South Indian tiffins",
-                      img: "/dishes/masala-dosa.jpg",
-                      prompt: "Quick masala dosa",
-                    },
-                    {
-                      title: "Mushroom tikka",
-                      sub: "Smoky charcoal skewers",
-                      img: "/dishes/mushroom-tikka.jpg",
-                      prompt: "Mushroom tikka",
-                    },
-                    {
-                      title: "What's my usual?",
-                      sub: "Your verified repeat favourites",
-                      img: "/dishes/paneer-biryani.jpg",
-                      prompt: "What's my usual?",
-                    },
-                  ]
-                : [
-                    {
-                      title: "Spicy veg under ₹300",
-                      sub: "Tandoor & curries nearby",
-                      img: "/dishes/paneer-tikka.jpg",
-                      prompt: "Spicy veg under ₹300",
-                    },
-                    {
-                      title: "Egg fried rice",
-                      sub: "Wok-tossed bowls in 30 min",
-                      img: "/dishes/egg-fried-rice.jpg",
-                      prompt: "Egg fried rice",
-                    },
-                    {
-                      title: "Quick masala dosa",
-                      sub: "Crispy South Indian tiffins",
-                      img: "/dishes/masala-dosa.jpg",
-                      prompt: "Quick masala dosa",
-                    },
-                    {
-                      title: "Egg seekh kebab",
-                      sub: "Spiced grilled skewers",
-                      img: "/dishes/egg-seekh-kebab.jpg",
-                      prompt: "Egg seekh kebab",
-                    },
-                  ];
+              const starterCards =
+                user?.diet === "jain"
+                  ? [
+                      {
+                        title: "Jain paneer tikka",
+                        sub: "No onion, no garlic tandoor",
+                        img: "/dishes/paneer-tikka.jpg",
+                        prompt: "Jain paneer tikka",
+                      },
+                      {
+                        title: "Paneer biryani",
+                        sub: "Fragrant Jain rice bowls",
+                        img: "/dishes/paneer-biryani.jpg",
+                        prompt: "Paneer biryani",
+                      },
+                      {
+                        title: "Mild & comforting",
+                        sub: "Light Jain-friendly picks",
+                        img: "/dishes/masala-dosa.jpg",
+                        prompt: "Something mild and comforting",
+                      },
+                      {
+                        title: "Something light & Jain",
+                        sub: "Quick meals under ₹300",
+                        img: "/dishes/mushroom-tikka.jpg",
+                        prompt: "Something light and Jain under ₹300",
+                      },
+                    ]
+                  : user?.diet === "eggetarian"
+                  ? [
+                      {
+                        title: "Egg fried rice",
+                        sub: "Wok-tossed bowls in 30 min",
+                        img: "/dishes/egg-fried-rice.jpg",
+                        prompt: "Egg fried rice",
+                      },
+                      {
+                        title: "Egg seekh kebab",
+                        sub: "Spiced grilled skewers",
+                        img: "/dishes/egg-seekh-kebab.jpg",
+                        prompt: "Egg seekh kebab",
+                      },
+                      {
+                        title: "Spicy paneer tikka",
+                        sub: "Tandoor & curries nearby",
+                        img: "/dishes/paneer-tikka.jpg",
+                        prompt: "Spicy paneer tikka under ₹300",
+                      },
+                      {
+                        title: "What's my usual?",
+                        sub: "Your verified repeat favourites",
+                        img: "/dishes/paneer-biryani.jpg",
+                        prompt: "What's my usual?",
+                      },
+                    ]
+                  : user?.diet === "nonveg"
+                  ? [
+                      {
+                        title: "Chicken fried rice",
+                        sub: "Savory wok-tossed bowls",
+                        img: "/dishes/egg-fried-rice.jpg",
+                        prompt: "Chicken fried rice",
+                      },
+                      {
+                        title: "Egg seekh kebab",
+                        sub: "Smoky grilled starters",
+                        img: "/dishes/egg-seekh-kebab.jpg",
+                        prompt: "Egg seekh kebab",
+                      },
+                      {
+                        title: "Paneer biryani",
+                        sub: "Rich dum-cooked rice",
+                        img: "/dishes/paneer-biryani.jpg",
+                        prompt: "Paneer biryani",
+                      },
+                      {
+                        title: "Something spicy under ₹300",
+                        sub: "Bold non-veg & veg picks",
+                        img: "/dishes/paneer-tikka.jpg",
+                        prompt: "Something spicy under ₹300",
+                      },
+                    ]
+                  : [
+                      {
+                        title: "Spicy veg under ₹300",
+                        sub: "Tandoor & curries nearby",
+                        img: "/dishes/paneer-tikka.jpg",
+                        prompt: "Spicy veg under ₹300",
+                      },
+                      {
+                        title: "Mushroom tikka",
+                        sub: "Smoky charcoal skewers",
+                        img: "/dishes/mushroom-tikka.jpg",
+                        prompt: "Mushroom tikka",
+                      },
+                      {
+                        title: "Quick masala dosa",
+                        sub: "Crispy South Indian tiffins",
+                        img: "/dishes/masala-dosa.jpg",
+                        prompt: "Quick masala dosa",
+                      },
+                      {
+                        title: "What's my usual?",
+                        sub: "Your verified repeat favourites",
+                        img: "/dishes/paneer-biryani.jpg",
+                        prompt: "What's my usual?",
+                      },
+                    ];
 
               return (
                 <div
