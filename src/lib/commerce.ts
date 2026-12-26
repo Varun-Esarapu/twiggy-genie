@@ -629,26 +629,47 @@ export async function placeOrder(
 
   const orderId = `ORD-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 
-  await db
-    .update(orderConfirmations)
-    .set({ usedAt: new Date() })
-    .where(eq(orderConfirmations.confirmationId, conf.confirmationId));
+  const created = await db.transaction(async (tx) => {
+    const [consumed] = await tx
+      .update(orderConfirmations)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(orderConfirmations.confirmationId, conf.confirmationId),
+          eq(orderConfirmations.userId, user.id),
+          isNull(orderConfirmations.usedAt)
+        )
+      )
+      .returning({ id: orderConfirmations.confirmationId });
 
-  const [created] = await db
-    .insert(orders)
-    .values({
-      id: orderId,
-      userId: user.id,
-      confirmationId: conf.confirmationId,
-      items: snapshot,
-      totalAmount: cart.totalAmount,
-      estimatedEtaMinutes: cart.estimatedEtaMinutes,
-      deliveryAddress: user.address,
-    })
-    .returning();
+    if (!consumed) {
+      return null;
+    }
 
-  // Clear user cart
-  await db.delete(cartItems).where(eq(cartItems.cartId, cart.cartId));
+    const [inserted] = await tx
+      .insert(orders)
+      .values({
+        id: orderId,
+        userId: user.id,
+        confirmationId: conf.confirmationId,
+        items: snapshot,
+        totalAmount: cart.totalAmount,
+        estimatedEtaMinutes: cart.estimatedEtaMinutes,
+        deliveryAddress: user.address,
+      })
+      .returning();
+
+    await tx.delete(cartItems).where(eq(cartItems.cartId, cart.cartId));
+    return inserted;
+  });
+
+  if (!created) {
+    return {
+      ok: false as const,
+      code: "INVALID_CONFIRMATION",
+      message: "confirmation_id has already been used.",
+    };
+  }
 
   return {
     ok: true as const,

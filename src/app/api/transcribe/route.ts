@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { getUserFromRequest } from "@/lib/auth";
+
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /**
  * Speech-to-Text endpoint using Groq Whisper (whisper-large-v3-turbo).
@@ -7,6 +10,11 @@ import { NextResponse } from "next/server";
  */
 export async function POST(req: Request) {
   try {
+    const user = await getUserFromRequest(req);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const apiKey = process.env.GROQ_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
@@ -21,6 +29,21 @@ export async function POST(req: Request) {
     if (!(audio instanceof Blob)) {
       return NextResponse.json(
         { error: "No audio file provided." },
+        { status: 400 }
+      );
+    }
+
+    if (audio.size > MAX_AUDIO_BYTES) {
+      return NextResponse.json(
+        { error: "Audio file too large (max 5 MB)." },
+        { status: 413 }
+      );
+    }
+
+    const mime = (audio.type || "").toLowerCase();
+    if (mime && !mime.startsWith("audio/") && !mime.startsWith("video/webm")) {
+      return NextResponse.json(
+        { error: "Invalid audio format." },
         { status: 400 }
       );
     }

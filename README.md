@@ -36,6 +36,21 @@ curl -X POST http://localhost:3000/api/eval/token \
 
 Returns `{"token": "tg_..."}`. Use it as `Authorization: Bearer <token>` against `POST /mcp`.
 
+```bash
+# 2-step quick MCP verification against the live deployment
+TOKEN=$(curl -s -X POST https://twiggy-genie-ai.vercel.app/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
+  | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.token ?? '');")
+
+curl -s -X POST https://twiggy-genie-ai.vercel.app/mcp \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+> Note: Over MCP, dish-level filtering flows through `search_restaurants` + `get_menu`.
+
 ## Local Setup
 
 1. Install dependencies:
